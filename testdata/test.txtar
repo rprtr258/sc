@@ -1,0 +1,86 @@
+cd ..
+env HOME=/tmp
+#exec go build -cover -o sc .
+env GOCOVERDIR=coverage
+
+exec bash -c './sc resolve earthlibraries | jq -Mr ".followers"'
+stdout '171\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc d | jq -Mr ".type"'
+stdout 'user'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc --force-tty-out d'
+stdout 'type: user, permalink: earthlibraries\n'
+stdout '  Earth Libraries\n'
+stdout '  plan: null / tracks: 7 / followers: 171\n'
+stdout '  Hello Stuff Explorer! Welcome to Earth Libraries! A recently rediscovered govern\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc t | ./sc c'
+stdout '7\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc --force-tty-out -t 1 t'
+#stdout 'permalink                                plays  title\n'
+#stdout 'earthlibraries/dommel-mossel-marco-polo  2      Dommel Mossel - Marco Polo\n'
+stdout 'permalink             plays  title\n'
+stdout 'earthlibraries/penny  554    Penny\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc followers | ./sc c'
+stdout '171\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc followings | ./sc c'
+stdout '115\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc t | ./sc u | ./sc t | ./sc u | jq -Mr ".permalink"'
+stdout 'earthlibraries\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc t | ./sc -t 1 sort plays | jq -Mr ".permalink"'
+#stdout 'earthlibraries/liquid-damage\n'
+stdout 'earthlibraries/penny\n'
+! stderr .
+
+exec bash -c './sc r earthlibraries | ./sc t | ./sc filter ".title[0:7] == \"Captain\"" | ./sc c'
+#stdout '2\n'
+stdout '0\n'
+! stderr .
+
+exec bash -c './sc resolve earthlibraries | ./sc followers | ./sc -t 2 filter ".plan != \"Pro\"" | ./sc --force-tty-out describe'
+stdout 'type: user, permalink: user-318577552\n'
+stdout '  Jaco\n'
+stdout '  plan: null / tracks: 30 / followers: 19\n'
+stdout '  "It takes a certain amount of grit, and unbridled creativity, to put out three a\n'
+stdout 'type: user, permalink: thequietproject\n'
+stdout '  THE QUIET PROJECT\n'
+stdout '  plan: null / tracks: 21 / followers: 61\n'
+stdout '  "no one sings like you anymore"\n'
+! stderr .
+
+exec bash -c './sc r tennysonmusic | ./sc tracks | ./sc --force-tty-out -t 3 sort plays desc'
+stdout 'type   name                     desc\n'
+stdout 'track  dolphin                  new track with @lesliedoesmusic\n'
+stdout 'track  i don\x27t wanna come down  <none>\n'
+stdout 'track  roll up the sky          with @lesliedoesmusic\n'
+! stderr .
+
+exec bash -c './sc r sc-api-test | jq -Mr ".username"'
+stdout 'test-account\n'
+! stderr .
+
+exec bash -c './sc r sc-api-test | ./sc t | ./sc c'
+stdout '1\n'
+! stderr .
+
+exec bash -c './sc r sc-api-test | ./sc -t 1 t | jq -Mr ".title"'
+stdout 'track\n'
+! stderr .
+
+! exec ./sc user
+! stdout .
+stderr '\[sc log\] \[error\] please provide a user id\n'

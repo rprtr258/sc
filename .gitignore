@@ -1,0 +1,7 @@
+/HOME/
+/data/
+/sc
+/coverage
+/script-testdata/
+/testdata/*
+!/testdata/test.txtar
