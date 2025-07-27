@@ -5,36 +5,37 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"math"
 	"os"
 	exec_ "os/exec"
-	"slices"
 	"strings"
-	"time"
 
-	"github.com/rprtr258/sc/fsmap"
+	"github.com/rs/zerolog/log"
 )
 
-var f = fmt.Sprintf
+var (
+	l                     = log.Logger.With().Str("sc", "log").Logger()
+	f                     = fmt.Sprintf
+	none iter.Seq[string] = func(func(string) bool) {}
+)
 
-func die_(s string) {
+func die(s string) {
+	cleanup_()
 	if sc_verbosity {
 		panic(s)
 	} else {
-		log_err_(s)
+		log.Error().Msg(s)
 	}
-	cleanup_()
 	os.Exit(1)
 }
 
 func x(err error) {
 	if err != nil {
-		die_(err.Error())
+		die(err.Error())
 	}
 }
 
 func exec(in string, cmd string, args ...string) (string, bool) {
-	log_debug_(f("EXEC stdin=%q cmd=%s args=%v", in, cmd, args))
+	l.Debug().Str("stdin", in).Str("cmd", cmd).Strs("args", args).Msg("EXEC")
 	var sb strings.Builder
 	c := exec_.Command(cmd, args...)
 	c.Stdin = strings.NewReader(in)
@@ -44,33 +45,9 @@ func exec(in string, cmd string, args ...string) (string, bool) {
 	return strings.TrimSpace(sb.String()), err == nil
 }
 
-func jq(data string, flags ...string) string {
-	res, _ := exec(data, "jq", flags...)
-	return res
-}
-
-func echo(s string) {
-	fmt.Println(s)
-}
-
-func log_(s string) {
-	fmt.Fprintf(os.Stderr, "[sc log] %s\n", s)
-}
-
-func log_debug_(s string) {
-	if !sc_verbosity {
-		return
-	}
-	log_(f("[debug] %s", s))
-}
-
-func log_err_(s string) {
-	log_(f("[error] %s", s))
-}
-
-func need_pipe_() string {
+func require_pipe() string {
 	if !*is_stdin_not_tty {
-		die_("no data")
+		die("no data")
 	}
 
 	stdin, err := io.ReadAll(os.Stdin)
@@ -80,12 +57,7 @@ func need_pipe_() string {
 
 func cleanup_() {
 	for _, dir := range sc_tmpfiles {
-		os.RemoveAll(dir)
-		// if [[ -f $dir ]]; then
-		//   rm "$dir"
-		// else [[ -d $dir ]]; then
-		//   rm -r "$dir"
-		// fi
+		x(os.Remove(dir))
 	}
 }
 
@@ -102,16 +74,6 @@ func does_file_exist(file string) bool {
 	return err == nil
 }
 
-func split_(cacheDir, ep, data string) {
-	cache := fsmap.New(cacheDir)
-	id := jq(data, ".id")
-	cache.SetValue(f("/%s/%s", ep, id), fromjson(data))
-}
-
-func extract_collection_(ctx *Ctx, data string) []string {
-	return slices.Collect(jq_(ctx.Sc_dirs(), data, jqOpts{query: []string{".collection[]"}, compact: true}))
-}
-
 func to_json_(obj any) string {
 	b, err := json.Marshal(obj)
 	x(err)
@@ -124,27 +86,16 @@ func to_json_list(list []string) string {
 
 func fromjson(s string) any {
 	var m any
-	_ = json.Unmarshal([]byte(s), &m)
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		die(fmt.Sprintf("parse json %q: %s", s, err.Error()))
+	}
 	return m
 }
 
 func fromjson2[T any](s string) T {
 	var m T
-	_ = json.Unmarshal([]byte(s), &m)
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		die(fmt.Sprintf("parse json as %T %q: %s", m, s, err.Error()))
+	}
 	return m
 }
-
-func is_fresh_(file string, target time.Duration) bool {
-	stat, _ := os.Stat(file)
-	age := time.Since(stat.ModTime())
-
-	log_debug_("checking $file (${age}s old), best-by $tgt")
-	res := target == math.MaxInt64 || age < target
-	if res {
-		log_debug_("its fresh!")
-	}
-
-	return res
-}
-
-var none iter.Seq[string] = func(func(string) bool) {}

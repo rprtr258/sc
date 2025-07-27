@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/rprtr258/sc/fsmap"
+	"github.com/rs/zerolog/log"
 )
 
 type wcacheOpts struct {
@@ -20,7 +21,11 @@ func wcache_(url_ string, opts wcacheOpts, flags ...string) string {
 	url__, err := url.Parse(url_)
 	x(err)
 
-	log_debug_(f("WCACHE %s %v", url_, flags))
+	log.Debug().
+		Str("url", url_).
+		Any("cache", opts.cache).
+		Strs("flags", flags).
+		Msg("WCACHE")
 	if opts.cache != "" {
 		if v, ok := cache.TryGetValue(url__.Path + "$"); ok {
 			return to_json_(v)
@@ -29,11 +34,14 @@ func wcache_(url_ string, opts wcacheOpts, flags ...string) string {
 	resp, err := http.Get(url_)
 	x(err)
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		die(f("API returned %d", resp.StatusCode))
+	}
 	b, err := io.ReadAll(resp.Body)
 	x(err)
 	b = bytes.TrimSpace(b)
 	if opts.O != "" {
-		log_debug_(f("SAVING INTO %q", opts.O))
+		log.Debug().Str("file", opts.O).Msg("saving")
 		x(os.WriteFile(opts.O, b, 0666))
 	}
 	if opts.cache != "" {
@@ -57,7 +65,7 @@ func build_paramstr_(params map[string]string) string {
 
 func build_url_(base string, params map[string]string) string {
 	if sc_key == "" {
-		die_("please set SOUNDCLOUD_CLIENT_ID")
+		die("please set SOUNDCLOUD_CLIENT_ID")
 	}
 	params["client_id"] = sc_key
 
@@ -100,7 +108,7 @@ func get_(
 		bb = 0
 	}
 
-	log_debug_("URL " + url)
+	log.Debug().Str("url", url).Msg("URL")
 
 	ret := wcache_(url,
 		wcacheOpts{
@@ -112,7 +120,7 @@ func get_(
 	)
 
 	if ret == "" {
-		die_("failed to get anything")
+		die("failed to get anything")
 	}
 
 	return ret

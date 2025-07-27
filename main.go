@@ -23,7 +23,7 @@ func run() error {
 	parseOpts(ctx)
 
 	if cmd == "" {
-		die_("no command provided")
+		die("no command provided")
 	}
 
 	if c, ok := cmds_alias[cmd[0]]; len(cmd) == 1 && ok {
@@ -32,7 +32,7 @@ func run() error {
 
 	fn, ok := cmds[cmd]
 	if !ok {
-		die_(f("invalid command %q", cmd))
+		die(f("invalid command %q", cmd))
 	}
 
 	load_config_(ctx.Sc_cfg_file)

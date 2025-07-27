@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/spf13/pflag"
 )
 
@@ -24,10 +26,25 @@ func parseOpts(ctx *Ctx) {
 	is_stdin_not_tty = pflag.Bool("force-tty-in", *is_stdin_not_tty, "force sc to think it is reading from a tty")
 	pflag.Parse()
 
-	log_debug_("parsed options: ${(kv)sc_opt}")
+	if *verbose {
+		l = l.Level(zerolog.DebugLevel)
+	} else {
+		l = l.Level(zerolog.InfoLevel)
+	}
+
+	log.Debug().Dict("sc_opt", zerolog.Dict().
+		Str("take", *take).
+		Bool("verbose", *verbose).
+		Bool("version", *version).
+		Bool("force", *force).
+		Str("cache", *cache).
+		Str("config", *config).
+		Bool("force-tty-out", *is_stdout_tty).
+		Bool("force-tty-in", *is_stdin_not_tty),
+	).Msg("parsed options")
 
 	if *version {
-		echo("sc version " + sc_version)
+		fmt.Println("sc version " + sc_version)
 		return
 	}
 
@@ -37,7 +54,7 @@ func parseOpts(ctx *Ctx) {
 	}
 
 	if *config != "" {
-		log_debug_("setting config file to " + *config)
+		log.Debug().Str("config", *config).Msg("setting config file")
 		ctx.Sc_cfg_file = *config
 		ctx.Sc_exec += "--config=" + *config
 	}
@@ -59,5 +76,5 @@ func parseOpts(ctx *Ctx) {
 	cmd = optparse_trailing[0]
 	sc_trailing = optparse_trailing[1:]
 
-	log_debug_("new sc_exec: " + ctx.Sc_exec)
+	log.Debug().Str("sc_exec", ctx.Sc_exec).Msg("setting sc_exec")
 }

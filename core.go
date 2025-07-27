@@ -3,15 +3,20 @@ package main
 import (
 	"encoding/json"
 	"iter"
+	"math"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 func search_(ctx *Ctx, ep query_selector, query string) iter.Seq[string] {
 	if query == "" {
-		die_("no query given")
+		die("no query given")
 	}
 
 	query = url.QueryEscape(query)
@@ -20,33 +25,49 @@ func search_(ctx *Ctx, ep query_selector, query string) iter.Seq[string] {
 	return output_(ctx.Sc_dirs(), returned, ep)
 }
 
-func resolve_(pl string) string {
-	if pl == "" {
-		die_("no arguments to resolve_")
+func is_symbolic_link(file string) bool {
+	info, err := os.Lstat(file)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+func is_fresh_(file string, target time.Duration) bool {
+	stat, _ := os.Stat(file)
+	age := time.Since(stat.ModTime())
+
+	log.Debug().Str("file", file).Dur("age", age).Dur("target", target).Msg("checking freshness")
+	res := target == math.MaxInt64 || age < target
+	if res {
+		log.Debug().Msg("its fresh!")
 	}
 
-	// d := sc_dirs.api
-	// f := filepath.Join(d, "resolve", pl)
+	return res
+}
 
-	//   if is_symbolic_link(f) {
-	//     if is_fresh_(f, sc_expiration[resolve]){
-	//       returned="${${(s:/:)f:A}[-2,-1]}"
-	//       return
-	//     }
-	//   }
+func resolve_(sc_dirs Scdirs, pl string) string {
+	if pl == "" {
+		die("no arguments to resolve_")
+	}
+
+	d := sc_dirs.Base
+	ff := filepath.Join(d, "resolve", pl)
+
+	if is_symbolic_link(ff) {
+		if is_fresh_(ff, sc_expiration.resolve) {
+			tmp := filepath.SplitList(ff)
+			return strings.Join(tmp[len(tmp)-2:], " ")
+		}
+	}
 
 	url := get_api_url_("resolve", map[string]string{"url": sc_api_proto + "://soundcloud.com/" + pl})
 
 	rsv := wcache_(url, wcacheOpts{})
-
 	if rsv == "" {
-		//     if [[ $sc_expiration[resolve] != inf ]]; then
-		//       sc_expiration[resolve]=inf
-		//       resolve_ "$pl"
-		//       return
-		//     else
-		//       die_ "failed to resolve $pl :("
-		//     fi
+		if sc_expiration.resolve != 0 {
+			sc_expiration.resolve = 0
+			return pl
+		} else {
+			die(f("failed to resolve %s :(", pl))
+		}
 	}
 
 	//   mkdir -p "${f:h}"
@@ -60,7 +81,7 @@ func resolve_(pl string) string {
 func output_(sc_dirs Scdirs, data string, qs query_selector) iter.Seq[string] {
 	params := map[string]string{"limit": *take}
 
-	log_debug_(f("%v", *is_stdout_tty))
+	log.Debug().Bool("is_stdout_tty", *is_stdout_tty).Send()
 	if *is_stdout_tty {
 		f := qs(queries.disp)
 		results := jq_(sc_dirs, data, jqOpts{query: []string{f}, raw: true, slurp: true, params: params})
@@ -157,7 +178,7 @@ type Callbacks struct {
 }
 
 func eval_loop_(ctx *Ctx, callbacks Callbacks) iter.Seq[string] {
-	stdin := need_pipe_()
+	stdin := require_pipe()
 
 	return func(yield func(string) bool) {
 		for line := range jq_(ctx.Sc_dirs(), stdin, jqOpts{query: []string{". | sc::zstream"}, raw: true, compact: true}) {
@@ -170,7 +191,7 @@ func eval_loop_(ctx *Ctx, callbacks Callbacks) iter.Seq[string] {
 			case "query":
 				callbacks.query(fromjson2[Query](line))(yield)
 			default:
-				die_(f("invalid datatype: %q", typ))
+				die(f("invalid datatype: %q", typ))
 			}
 		}
 	}

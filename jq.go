@@ -3,6 +3,8 @@ package main
 import (
 	"iter"
 	"strings"
+
+	"github.com/rs/zerolog/log"
 )
 
 type query_group = struct {
@@ -63,6 +65,11 @@ var queries = struct {
 	},
 }
 
+func jq(data string, flags ...string) string {
+	res, _ := exec(data, "jq", flags...)
+	return res
+}
+
 type jqOpts struct {
 	query        []string
 	compact, raw bool // TODO: max one of ?
@@ -71,9 +78,9 @@ type jqOpts struct {
 }
 
 func jq_(sc_dirs Scdirs, data string, opts jqOpts) iter.Seq[string] {
-	log_debug_(f("JQ data=%s opts=%#v", data, opts))
-	flags := []string{"--monochrome-output"}
+	log.Debug().Str("data", data).Any("opts", opts).Msg("JQ")
 
+	flags := []string{"--monochrome-output"}
 	if opts.compact {
 		flags = append(flags, "--compact-output")
 	}
@@ -89,11 +96,11 @@ func jq_(sc_dirs Scdirs, data string, opts jqOpts) iter.Seq[string] {
 	} else {
 		jq_query := sc_dirs.Jq + "/" + opts.query[1]
 		if !does_file_exist(jq_query) {
-			die_(f("no such jq file %q", jq_query))
+			die(f("no such jq file %q", jq_query))
 		}
 		opts.query[1] = jq_query
 	}
-	log_debug_(f("JQ_QUERY %v", opts.query))
+	log.Debug().Any("query", opts.query).Msg("JQ_QUERY")
 
 	if opts.params == nil {
 		opts.params = map[string]string{}
@@ -105,7 +112,7 @@ func jq_(sc_dirs Scdirs, data string, opts jqOpts) iter.Seq[string] {
 			opts.params["dkind"] = "raw"
 		}
 	}
-	log_debug_(f("DKIND=%s", opts.params["dkind"]))
+	log.Debug().Str("dkind", opts.params["dkind"]).Send()
 
 	for k, v := range opts.params {
 		flags = append(flags, "--arg", k, v)

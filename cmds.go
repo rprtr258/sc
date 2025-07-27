@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rprtr258/sc/fsmap"
 )
 
 var cmds = map[string]func(*Ctx) iter.Seq[string]{
@@ -94,8 +96,14 @@ func cmdArt(ctx *Ctx) iter.Seq[string] {
 
 // count input objects
 func cmdCount(ctx *Ctx) iter.Seq[string] {
-	stdin := need_pipe_()
+	stdin := require_pipe()
 	return jq_(ctx.Sc_dirs(), stdin, jqOpts{query: []string{". | length"}, slurp: true})
+}
+
+func split_(cacheDir, ep, data string) {
+	cache := fsmap.New(cacheDir)
+	id := jq(data, ".id")
+	cache.SetValue(f("/%s/%s", ep, id), fromjson(data))
 }
 
 // get users from input
@@ -138,12 +146,16 @@ func cmdUsers(ctx *Ctx) iter.Seq[string] {
 // get a user by id
 func cmdUser(ctx *Ctx) iter.Seq[string] {
 	if len(sc_trailing) == 0 {
-		die_("please provide a user id")
+		die("please provide a user id")
 	}
 
 	id := sc_trailing[0]
 	file := get_("users/"+id, map[string]string{}, ctx.Sc_dirs().Cache, false)
 	return output_(ctx.Sc_dirs(), file, quser)
+}
+
+func extract_collection_(ctx *Ctx, data string) []string {
+	return slices.Collect(jq_(ctx.Sc_dirs(), data, jqOpts{query: []string{".collection[]"}, compact: true}))
 }
 
 // get tracks from input
@@ -186,7 +198,7 @@ func cmdTracks(ctx *Ctx) iter.Seq[string] {
 // get a track by id
 func cmdTrack(ctx *Ctx) iter.Seq[string] {
 	if len(sc_trailing) == 0 {
-		die_("please provide a track id")
+		die("please provide a track id")
 	}
 
 	id := sc_trailing[0]
@@ -196,7 +208,7 @@ func cmdTrack(ctx *Ctx) iter.Seq[string] {
 
 // resolve soundcloud permalink
 func cmdResolve(ctx *Ctx) iter.Seq[string] {
-	resolved := resolve_(sc_trailing[0])
+	resolved := resolve_(ctx.Sc_dirs(), sc_trailing[0])
 	var qs query_selector
 	switch kind := fromjson(resolved).(map[string]any)["kind"].(string); kind {
 	case "track":
@@ -204,7 +216,7 @@ func cmdResolve(ctx *Ctx) iter.Seq[string] {
 	case "user":
 		qs = quser
 	default:
-		die_(f("unknown kind %q", kind))
+		die(f("unknown kind %q", kind))
 	}
 	return output_(ctx.Sc_dirs(), resolved, qs)
 }
@@ -218,7 +230,7 @@ func cmdQuery(ctx *Ctx) iter.Seq[string] {
 	})
 	return func(yield func(string) bool) {
 		if *is_stdout_tty {
-			stdin := need_pipe_()
+			stdin := require_pipe()
 			jq_(ctx.Sc_dirs(), stdin, jqOpts{query: []string{". | sc::query_nice | sc::to_table"}})(yield)
 		} else {
 			yield(res)
@@ -232,8 +244,6 @@ func prune_empty_() {
 
 // remove files from the cache
 func cmdPrune(ctx *Ctx) iter.Seq[string] {
-	const help = "what to prune? Available options: links/broken, stale, empty, all"
-
 	prune_links_ := func() {
 		exec("", "find", "-L", ctx.Sc_dirs().Base, "-type", "l", "-exec", "rm", "-v", "{}", "+")
 	}
@@ -258,7 +268,7 @@ func cmdPrune(ctx *Ctx) iter.Seq[string] {
 	}
 
 	if len(sc_trailing) == 0 {
-		die_("what to prune?")
+		die("what to prune?")
 	}
 
 	switch sc_trailing[0] {
@@ -273,7 +283,7 @@ func cmdPrune(ctx *Ctx) iter.Seq[string] {
 		prune_links_()
 		prune_empty_()
 	default:
-		die_("what to prune?")
+		die("what to prune? Available options: links/broken, stale, empty, all")
 	}
 	return none
 }
@@ -370,7 +380,7 @@ func cmdFetch(ctx *Ctx) iter.Seq[string] {
 		url := build_url_(track.StreamURL, map[string]string{})
 
 		if *is_stdout_tty {
-			echo("fetching " + track.Artist + " - " + track.Title)
+			fmt.Println("fetching " + track.Artist + " - " + track.Title)
 		}
 
 		wcache_(url, wcacheOpts{
@@ -380,16 +390,15 @@ func cmdFetch(ctx *Ctx) iter.Seq[string] {
 			"--best-by="+sc_expiration.tracks.String(),
 			progress) // || die_ "failed to get file"
 
-		// [[ ! $sc_tty ]] && echo "file://${outf:a}"
+		// if !sc_tty { fmt.Println("file://${outf:a}") }
 
 		return none
-	},
-	})
+	}})
 }
 
 // sort input objects
 func cmdSort(ctx *Ctx) iter.Seq[string] {
-	stdin := need_pipe_()
+	stdin := require_pipe()
 	sort_col := "id"
 	if len(sc_trailing) > 0 {
 		sort_col = sc_trailing[0]
@@ -408,7 +417,7 @@ func cmdSort(ctx *Ctx) iter.Seq[string] {
 	case "asc":
 		sort_dir = "."
 	default:
-		die_("invalid sort direction")
+		die("invalid sort direction")
 	}
 
 	query := "[.] | flatten | sort_by(." + sort_col + ") | " + sort_dir
@@ -422,7 +431,7 @@ func cmdSort(ctx *Ctx) iter.Seq[string] {
 
 // filter input using jq
 func cmdFilter(ctx *Ctx) iter.Seq[string] {
-	stdin := need_pipe_()
+	stdin := require_pipe()
 
 	if len(sc_trailing) == 0 {
 		return none
@@ -441,33 +450,33 @@ func cmdEnv(ctx *Ctx) iter.Seq[string] {
 	bins := []string{"find", "jq", "mktemp", "ln", "tree", "zsh", "column"}
 	missing := []string{}
 
-	echo("required commands\n---")
+	fmt.Println("required commands\n---")
 
 	for _, bin := range bins {
 		if _, err := exec_.LookPath(bin); err == nil {
 			ver, ok := exec("", "sh", "-c", bin+" --version | head -n 1")
 			if ok {
-				echo("\x1b[32m" + bin + "\x1b[0m found! (" + ver + ")")
+				fmt.Println("\x1b[32m" + bin + "\x1b[0m found! (" + ver + ")")
 			} else {
-				echo("\x1b[32m" + bin + "\x1b[0m found, but doesn't have --version arg")
+				fmt.Println("\x1b[32m" + bin + "\x1b[0m found, but doesn't have --version arg")
 			}
 		} else {
-			echo("\x1b[31m" + bin + "\x1b[0m not found")
+			fmt.Println("\x1b[31m" + bin + "\x1b[0m not found")
 			missing = append(missing, bin)
 		}
 	}
 
 	if len(missing) > 0 {
 		fmt.Println()
-		echo("\x1b[31muh-oh\x1b[0m missing commands: " + strings.Join(missing, " "))
+		fmt.Println("\x1b[31muh-oh\x1b[0m missing commands: " + strings.Join(missing, " "))
 	}
 
-	echo("\ngit status\n---")
+	fmt.Println("\ngit status\n---")
 	h, _ := exec("", "git", "rev-parse", "HEAD")
-	echo(" " + h + " sc")
+	fmt.Println(" " + h + " sc")
 	fmt.Println(exec("", "git", "submodule", "status", "--recursive"))
 
-	echo("\nenvironment\n---")
+	fmt.Println("\nenvironment\n---")
 	if sc_key != "" {
 		sc_key = regexp.MustCompile("[a-zA-Z0-9]").ReplaceAllLiteralString(sc_key, "x")
 	}
@@ -487,6 +496,6 @@ func cmdEnv(ctx *Ctx) iter.Seq[string] {
 
 // describe input objects
 func cmdDescribe(ctx *Ctx) iter.Seq[string] {
-	stdin := need_pipe_()
+	stdin := require_pipe()
 	return jq_(ctx.Sc_dirs(), stdin, jqOpts{query: []string{". | sc::dstream"}, raw: true, params: map[string]string{"dlvl": "desc"}})
 }
